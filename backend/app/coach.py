@@ -112,17 +112,19 @@ def piece_hint(fen, square):
 
     own_best = engine.analyse(board, moves=moves)[0]
     drop = explain.win_chance(best["score"]) - explain.win_chance(own_best["score"])
-    best_piece = explain.name(board.piece_type_at(best["move"].from_square))
-    if best_piece == piece_name:
-        best_piece = f"other {best_piece}"
+    # Say exactly which piece to look at: "your pawn at h2". When both are the
+    # same kind of piece, name the chosen one's square too, so it's clear which is which.
+    best_type = explain.name(board.piece_type_at(best["move"].from_square))
+    best_piece = f"{best_type} at {chess.square_name(best['move'].from_square)}"
+    chosen = f"{piece_name} at {chess.square_name(from_square)}" if best_type == piece_name else piece_name
 
     if drop < 5:
-        message = f"The {piece_name} is a fine choice, but your {best_piece} has a slightly better move."
+        message = f"The {chosen} is a fine choice, but your {best_piece} has a slightly better move."
     else:
-        message = f"Moving the {piece_name} isn't best here. Take a look at your {best_piece}."
+        message = f"Moving the {chosen} isn't best here. Take a look at your {best_piece}."
     in_danger = [s for s in explain.hanging(board, board.turn) if s != from_square]
     if in_danger and best["move"].from_square in in_danger:
-        message += f" It's under attack on {chess.square_name(best['move'].from_square)}."
+        message += " It's under attack."
     return {"is_best": False, "message": message}
 
 

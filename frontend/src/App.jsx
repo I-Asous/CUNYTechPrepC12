@@ -98,6 +98,14 @@ export default function App() {
     setPage({ mode: room ? "room" : mode, room });
   }
 
+  // The title is the home link: back to the landing page (a bot game). A plain
+  // click switches pages without reloading; Cmd/Ctrl-click still opens a new tab.
+  function goHome(event) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (page.mode !== "classic") goTo("classic");
+  }
+
   // A frame on one grid: the header's cells sit over the columns below, the
   // game types run down a rail on the left, and the right rail ends with the
   // leaderboard. (On narrow screens the right rail is hidden, so the left
@@ -107,7 +115,9 @@ export default function App() {
       <header>
         <span className="corner" aria-hidden="true" />
         <div className="masthead">
-          <h1 className="logo">Chess Coach</h1>
+          <h1 className="logo">
+            <a href="/" title="Home" onClick={goHome}>Chess Coach</a>
+          </h1>
         </div>
         <p className="statement">
           Chess Coach is a place to play, practice and learn chess: against bots, against a friend
