@@ -7,7 +7,7 @@ const SEATS = [
 
 // Who's in the online game, plus the link to invite someone. Sits left of the
 // board where the rival picker is in bot games.
-export default function InvitePanel({ code, players, you, watchers }) {
+export default function InvitePanel({ code, players, you, watchers, rated }) {
   const [copied, setCopied] = useState(false);
   const link = `${window.location.origin}${window.location.pathname}?room=${code}`;
 
@@ -48,6 +48,11 @@ export default function InvitePanel({ code, players, you, watchers }) {
         })}
         {watchers > 0 && <span className="seat watchers">👀 {watchers} watching</span>}
       </div>
+      <p className="setup-description">
+        {rated
+          ? <><strong>🏅 Rated game:</strong> the result counts on the players leaderboard.</>
+          : "Casual game. When both players are signed in, the game is rated and counts on the leaderboard."}
+      </p>
     </section>
   );
 }

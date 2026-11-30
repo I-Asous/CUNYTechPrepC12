@@ -127,7 +127,8 @@ function Room({ code, name, onLeave }) {
   return (
     <main>
       <div className="side-column setup-column">
-        <InvitePanel code={code} players={players} you={you} watchers={state?.watchers ?? 0} />
+        <InvitePanel code={code} players={players} you={you} watchers={state?.watchers ?? 0}
+                     rated={Boolean(state?.rated)} />
         <MoveHistory history={history} reviewFor={() => undefined} />
       </div>
 

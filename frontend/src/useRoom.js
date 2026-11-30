@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { roomSocketUrl } from "./api.js";
+import { roomSocketUrl, sessionToken } from "./api.js";
+import { useSignedIn } from "./auth.jsx";
 
 const RECONNECT_MS = 2000;
 const ERROR_MS = 3500;
@@ -29,10 +30,14 @@ function playerIdFor(code) {
 // Live connection to an online game. The server sends the whole room state
 // after every change:
 //   { type: "state", code, fen, moves: [uci], players: { w, b: { name, pid, online } },
-//     watchers, chat: [{ id, system, text, name, pid, color }], result, you: { id, pid, name, color } }
+//     watchers, chat: [{ id, system, text, name, pid, color }], result, rated,
+//     you: { id, pid, name, color } }
 // and { type: "error", text, fatal? } when something we sent was rejected.
 // Send { type: "move", uci }, { type: "chat", text }, { type: "resign" } or { type: "rematch" }.
+// While signed in, the hook sends { type: "auth", token } on connecting, so a
+// game between two signed-in players is rated (`rated` in the state).
 export function useRoom(code, name) {
+  const signedIn = useSignedIn();
   const [state, setState] = useState(null);
   const [connection, setConnection] = useState("connecting");  // connecting | open | missing
   const [error, setError] = useState(null);
@@ -45,7 +50,11 @@ export function useRoom(code, name) {
     function connect() {
       const ws = new WebSocket(roomSocketUrl(code, name, playerIdFor(code)));
       socket.current = ws;
-      ws.onopen = () => setConnection("open");
+      ws.onopen = async () => {
+        setConnection("open");
+        const token = await sessionToken();
+        if (token && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "auth", token }));
+      };
       ws.onmessage = (event) => {
         const message = JSON.parse(event.data);
         if (message.type === "state") {
@@ -71,7 +80,7 @@ export function useRoom(code, name) {
       clearTimeout(retry);
       socket.current?.close();
     };
-  }, [code, name]);
+  }, [code, name, signedIn]);  // reconnect on sign-in, so the game can become rated
 
   // Rejected-move messages fade after a moment; a missing room's error stays.
   useEffect(() => {

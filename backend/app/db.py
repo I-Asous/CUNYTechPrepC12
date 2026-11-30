@@ -19,8 +19,8 @@ games = Table(
     "games", metadata,
     Column("id", Integer, primary_key=True),
     Column("user_id", String(64), nullable=False, index=True),  # Clerk user ID
-    Column("kind", String(16), nullable=False),       # "bot" (later also "online" and "3d")
-    Column("opponent", String(64), nullable=False),   # bot ID
+    Column("kind", String(16), nullable=False),       # "bot" or "online"
+    Column("opponent", String(64), nullable=False),   # bot ID, or the other player's Clerk user ID
     Column("color", String(1), nullable=False),       # the player's color: "w" or "b"
     Column("result", String(8), nullable=False),      # the player's result: "win", "loss" or "draw"
     Column("reason", String(32), nullable=False),     # "checkmate", "stalemate", ...

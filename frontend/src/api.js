@@ -18,14 +18,19 @@ export function isSignedIn() {
   return getToken !== null;
 }
 
-async function authHeaders() {
-  if (!getToken) return {};
+// A fresh session token while signed in, or null.
+export async function sessionToken() {
+  if (!getToken) return null;
   try {
-    const token = await getToken();
-    return token ? { Authorization: `Bearer ${token}` } : {};
+    return (await getToken()) || null;
   } catch {
-    return {};  // Clerk couldn't refresh the session; carry on as a guest
+    return null;  // Clerk couldn't refresh the session; carry on as a guest
   }
+}
+
+async function authHeaders() {
+  const token = await sessionToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 async function request(path, options = {}) {
@@ -98,7 +103,9 @@ export function createRoom(color) {
   return post("/rooms", { color });
 }
 
-// WebSocket URL for an online game (see useRoom.js for the messages).
+// WebSocket URL for an online game (see useRoom.js for the messages). The
+// session token isn't in it (URLs end up in server logs); useRoom sends it
+// over the socket instead.
 export function roomSocketUrl(code, name, playerId) {
   const protocol = window.location.protocol === "https:" ? "wss" : "ws";
   const params = new URLSearchParams({ name, player_id: playerId ?? "" });
@@ -172,4 +179,10 @@ export function saveProfileName(name) {
 // Anyone can look; is_you marks the signed-in player's own row.
 export function getLeaderboard(limit = 20) {
   return request(`/leaderboard?limit=${limit}`);
+}
+
+// The top players by Elo rating from rated online games, best first:
+// [{ rank, name, rating, win, loss, draw, is_you }]
+export function getOnlineLeaderboard(limit = 20) {
+  return request(`/leaderboard/online?limit=${limit}`);
 }

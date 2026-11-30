@@ -1,8 +1,14 @@
-"""The leaderboard: signed-in players ranked by their results against the bots.
+"""The leaderboards: signed-in players ranked by their results.
 
-A win is worth the bot's rating divided by 100 (Grub 4, Ignis 32) and a draw
-half that, so beating stronger bots counts for more than beating Grub again.
-Losses cost nothing. Players without a saved game aren't listed.
+Against the bots, a win is worth the bot's rating divided by 100 (Grub 4,
+Ignis 32) and a draw half that, so beating stronger bots counts for more than
+beating Grub again. Losses cost nothing.
+
+Against other players, everyone has an Elo rating that starts at 1200 and moves
+after every rated online game: beating someone rated above you gains more than
+beating someone below, and losing costs points.
+
+Players without a saved game of that kind aren't listed.
 """
 
 from collections import defaultdict
@@ -13,6 +19,9 @@ from app import bots, db
 from app.history import require_engine
 
 DEFAULT_NAME = "Player"
+
+START_RATING = 1200
+K_FACTOR = 32  # the most a single game can move a rating
 
 
 def win_points(bot_id):
@@ -37,6 +46,13 @@ def set_name(user_id, name):
     return name
 
 
+def _names(conn, ids):
+    if not ids:
+        return {}
+    return dict(conn.execute(select(db.players.c.user_id, db.players.c.name)
+                             .where(db.players.c.user_id.in_(ids))).tuples().all())
+
+
 def top(limit=20, viewer=None):
     """The best players, best first. `viewer` (a user ID or None) gets is_you on their row."""
     games = db.games
@@ -59,9 +75,7 @@ def top(limit=20, viewer=None):
         # Most points first; more wins, then fewer games, break ties.
         ranked = sorted(stats.items(), key=lambda item: (
             -item[1]["points"], -item[1]["win"], sum(item[1][r] for r in ("win", "loss", "draw"))))[:limit]
-        ids = [user_id for user_id, _ in ranked]
-        names = dict(conn.execute(select(db.players.c.user_id, db.players.c.name)
-                                  .where(db.players.c.user_id.in_(ids))).tuples().all()) if ids else {}
+        names = _names(conn, [user_id for user_id, _ in ranked])
 
     entries = []
     for position, (user_id, player) in enumerate(ranked, start=1):
@@ -76,6 +90,51 @@ def top(limit=20, viewer=None):
             "loss": player["loss"],
             "draw": player["draw"],
             "best_win": {"id": best["id"], "name": best["name"]} if best else None,
+            "is_you": user_id == viewer,
+        })
+    return entries
+
+
+def expected_score(rating, opponent_rating):
+    """The share of the points Elo expects a player to take (1 a win, 0.5 a draw)."""
+    return 1 / (1 + 10 ** ((opponent_rating - rating) / 400))
+
+
+def top_online(limit=20, viewer=None):
+    """The best players against other people by Elo rating, best first. `viewer` gets is_you."""
+    games = db.games
+    # Each online game is saved once per player; White's row stands for the game.
+    query = (select(games.c.user_id, games.c.opponent, games.c.result)
+             .where(games.c.kind == "online", games.c.color == "w")
+             .order_by(games.c.played_at, games.c.id))
+
+    ratings = defaultdict(lambda: START_RATING)
+    stats = defaultdict(lambda: {"win": 0, "loss": 0, "draw": 0})
+    with require_engine().connect() as conn:
+        # Replay every game in order, so each one is rated against the
+        # opponent's rating at the time.
+        for white, black, result in conn.execute(query):
+            score = {"win": 1, "draw": 0.5, "loss": 0}[result]
+            change = K_FACTOR * (score - expected_score(ratings[white], ratings[black]))
+            ratings[white] += change
+            ratings[black] -= change
+            stats[white][result] += 1
+            stats[black][{"win": "loss", "loss": "win", "draw": "draw"}[result]] += 1
+
+        # Highest rating first; more wins, then fewer games, break ties.
+        ranked = sorted(stats, key=lambda user_id: (
+            -round(ratings[user_id]), -stats[user_id]["win"], sum(stats[user_id].values())))[:limit]
+        names = _names(conn, ranked)
+
+    entries = []
+    for position, user_id in enumerate(ranked, start=1):
+        rating = round(ratings[user_id])
+        tied = entries and entries[-1]["rating"] == rating  # same rating, same rank
+        entries.append({
+            "rank": entries[-1]["rank"] if tied else position,
+            "name": names.get(user_id, DEFAULT_NAME),
+            "rating": rating,
+            **stats[user_id],
             "is_you": user_id == viewer,
         })
     return entries

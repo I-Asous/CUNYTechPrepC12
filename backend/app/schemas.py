@@ -84,7 +84,7 @@ class Record(BaseModel):
 class MeResponse(BaseModel):
     user_id: str             # Clerk user ID
     games_saved: int | None  # None if saving games isn't set up on the server
-    record: Record | None    # results across every saved game; None like games_saved
+    record: Record | None    # results against the bots; None like games_saved
 
 
 class Progress(BaseModel):
@@ -133,4 +133,14 @@ class LeaderboardEntry(BaseModel):
     loss: int
     draw: int
     best_win: BestWin | None  # the strongest bot they've beaten
+    is_you: bool           # the signed-in caller's own row
+
+
+class OnlineLeaderboardEntry(BaseModel):
+    rank: int              # players on the same rating share a rank
+    name: str
+    rating: int            # Elo, starting at 1200
+    win: int
+    loss: int
+    draw: int
     is_you: bool           # the signed-in caller's own row
