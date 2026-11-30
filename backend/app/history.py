@@ -9,7 +9,7 @@ from datetime import date
 
 import chess
 import chess.pgn
-from sqlalchemy import func, insert, select
+from sqlalchemy import delete, func, insert, select
 
 from app import bots, db
 from app.rooms import TERMINATIONS
@@ -25,14 +25,15 @@ class NotConfigured(RuntimeError):
     """DATABASE_URL isn't set."""
 
 
-def _engine():
+def require_engine():
     engine = db.get_engine()
     if engine is None:
         raise NotConfigured("Saving games isn't set up on this server (DATABASE_URL is missing).")
     return engine
 
 
-def _replay(moves):
+def replay(moves):
+    """The board after playing the UCI moves from the start. Raises GameError on a bad move."""
     board = chess.Board()
     for number, uci in enumerate(moves, start=1):
         try:
@@ -78,7 +79,7 @@ def save_bot_game(user_id, bot_id, color, moves):
     if len(moves) > MAX_PLIES:
         raise GameError("That game is too long to save.")
 
-    board = _replay(moves)
+    board = replay(moves)
     outcome = board.outcome(claim_draw=True)  # also ends on threefold repetition and the 50-move rule, like the board
     if outcome is None:
         raise GameError("The game isn't over yet.")
@@ -98,8 +99,10 @@ def save_bot_game(user_id, bot_id, color, moves):
         "plies": len(moves),
         "pgn": _pgn(board, bot["name"], color, outcome.result()),
     }
-    with _engine().begin() as conn:
+    with require_engine().begin() as conn:
         row = conn.execute(insert(db.games).values(**values).returning(*db.games.c)).one()
+        # The game is over, so there's nothing left to resume.
+        conn.execute(delete(db.progress).where(db.progress.c.user_id == user_id))
     return _row_to_dict(row)
 
 
@@ -107,7 +110,7 @@ def list_games(user_id, limit=20):
     """The player's most recent games, newest first."""
     query = (select(db.games).where(db.games.c.user_id == user_id)
              .order_by(db.games.c.played_at.desc(), db.games.c.id.desc()).limit(limit))
-    with _engine().connect() as conn:
+    with require_engine().connect() as conn:
         return [_row_to_dict(row) for row in conn.execute(query)]
 
 
@@ -116,5 +119,18 @@ def count_games(user_id):
     if not db.configured():
         return None
     query = select(func.count()).select_from(db.games).where(db.games.c.user_id == user_id)
-    with _engine().connect() as conn:
+    with require_engine().connect() as conn:
         return conn.execute(query).scalar_one()
+
+
+def record(user_id):
+    """The player's wins, losses and draws across every saved game, or None if saving isn't set up."""
+    if not db.configured():
+        return None
+    query = (select(db.games.c.result, func.count()).where(db.games.c.user_id == user_id)
+             .group_by(db.games.c.result))
+    totals = {"win": 0, "loss": 0, "draw": 0}
+    with require_engine().connect() as conn:
+        for result, count in conn.execute(query):
+            totals[result] = count
+    return totals

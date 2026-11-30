@@ -97,7 +97,7 @@ uvicorn app.main:app --reload --port 8000
 
 ### Accounts and Match History (optional)
 
-Players can sign in with [Clerk](https://clerk.com/) to save their games against bots. Guests can still play everything; their games just aren't saved. Without the settings below, the site runs with no sign-in button.
+Players can sign in with [Clerk](https://clerk.com/) to save their progress: an unfinished game is kept so they can pick it up after a reload or on another device, and finished games against bots go to their match history, with their win/loss/draw record. Guests can still play everything; their games just aren't saved. Without the settings below, the site runs with no sign-in button.
 
 1. Create an application in the Clerk dashboard. From **API keys**, copy the publishable key and the JWKS URL.
 2. Create a free Postgres database on [Neon](https://neon.com/) and copy its connection string.
@@ -115,7 +115,11 @@ Players can sign in with [Clerk](https://clerk.com/) to save their games against
 | `CLERK_AUTHORIZED_PARTIES`   | backend  | Comma-separated site URLs allowed to send tokens (optional)        |
 | `DATABASE_URL`               | backend  | Postgres connection string. Secret.                                |
 
-When a signed-in player's game against a bot ends, the frontend sends its moves to `POST /api/games`. The server replays them, works out the result itself, and saves the game with its PGN. `GET /api/games` lists the player's recent games, and `GET /api/me` shows who is signed in.
+When a signed-in player's game against a bot ends, the frontend sends its moves to `POST /api/games`. The server replays them, works out the result itself, and saves the game with its PGN. `GET /api/games` lists the player's recent games, and `GET /api/me` shows who is signed in and their record.
+
+While a signed-in player is in the middle of a game (against a bot or in free play), the frontend sends it to `PUT /api/progress` after every move. The server replays the moves and keeps one unfinished game per player. On the next visit, `GET /api/progress` hands it back and the board is set up where they left off. Saving a finished game clears it, and `DELETE /api/progress` clears it for free-play games. Tables are created on first use, so an existing database picks up new tables without a migration.
+
+The **leaderboard** (the last label on the right rail, or `?mode=leaderboard`) ranks signed-in players by points from their bot games: a win is worth the bot's rating ÷ 100 (Grub 4, Ignis 32), a draw half that, and losses cost nothing. Anyone can view it at `GET /api/leaderboard`. Players appear under their Clerk username, or first name and last initial, which the frontend sends to `PUT /api/profile` on sign-in. Email addresses are never stored or shown.
 
 ## Deployment
 
@@ -212,6 +216,8 @@ backend/
     ├── main.py, routes.py, schemas.py  # FastAPI app and endpoints
     ├── auth.py                         # checks Clerk sign-in tokens
     ├── db.py, history.py               # saved games: the database and saving/listing them
+    ├── progress.py                     # each player's unfinished game, to resume later
+    ├── leaderboard.py                  # ranking players by points against the bots
     ├── coach.py                        # grades moves, piece hints, best-move hints
     ├── chatbot.py                      # answers chat questions by topic
     ├── bots.py                         # practice opponents
@@ -237,6 +243,8 @@ frontend/      # React website
         ├── PromotionPicker.jsx     # choose a piece when a pawn promotes
         ├── CoachChat.jsx           # coach messages, chat box, Hint button
         ├── MoveHistory.jsx         # numbered list of the game's moves
+        ├── MatchHistory.jsx        # signed-in players' record and recent games
+        ├── Leaderboard.jsx         # the leaderboard page
         ├── BotPicker.jsx           # choose an opponent and color
         ├── OnlineGame.jsx          # a game against a friend
         ├── GameChat.jsx            # chat between players

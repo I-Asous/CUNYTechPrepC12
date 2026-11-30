@@ -1,9 +1,9 @@
 """HTTP endpoints. Each one hands its work to the coach, chatbot or bots module."""
 
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, WebSocket
 
-from app import bots, chatbot, coach, history, rooms
-from app.auth import current_user
+from app import bots, chatbot, coach, history, leaderboard, progress, rooms
+from app.auth import current_user, optional_user
 from app.schemas import (
     Bot,
     BotMoveRequest,
@@ -14,9 +14,13 @@ from app.schemas import (
     CreateRoomResponse,
     HintRequest,
     HintResponse,
+    LeaderboardEntry,
     MeResponse,
     PieceHintRequest,
     PieceHintResponse,
+    ProfileRequest,
+    ProfileResponse,
+    Progress,
     ReviewRequest,
     ReviewResponse,
     SavedGame,
@@ -29,12 +33,61 @@ router = APIRouter()
 @router.get("/me", response_model=MeResponse)
 def me(user_id: str = Depends(current_user)):
     """The signed-in player. Useful for checking that sign-in works end to end."""
-    return {"user_id": user_id, "games_saved": history.count_games(user_id)}
+    return {"user_id": user_id, "games_saved": history.count_games(user_id),
+            "record": history.record(user_id)}
+
+
+@router.put("/profile", response_model=ProfileResponse)
+def save_profile(request: ProfileRequest, user_id: str = Depends(current_user)):
+    """Set the name the player shows on the leaderboard."""
+    try:
+        return {"name": leaderboard.set_name(user_id, request.name)}
+    except history.NotConfigured as error:
+        raise HTTPException(503, str(error))
+
+
+@router.get("/leaderboard", response_model=list[LeaderboardEntry])
+def get_leaderboard(limit: int = Query(20, ge=1, le=100), user_id: str | None = Depends(optional_user)):
+    """The top players by points from their games against the bots. Anyone can look."""
+    try:
+        return leaderboard.top(limit, viewer=user_id)
+    except history.NotConfigured as error:
+        raise HTTPException(503, str(error))
+
+
+@router.get("/progress", response_model=Progress | None)
+def get_progress(user_id: str = Depends(current_user)):
+    """The game the player left unfinished, or null if there isn't one."""
+    try:
+        return progress.get(user_id)
+    except history.NotConfigured as error:
+        raise HTTPException(503, str(error))
+
+
+@router.put("/progress", response_model=Progress)
+def save_progress(request: Progress, user_id: str = Depends(current_user)):
+    """Remember the game the player is in the middle of, replacing the last one."""
+    try:
+        return progress.save(user_id, request.bot, request.color, request.moves)
+    except history.GameError as error:
+        raise HTTPException(400, str(error))
+    except history.NotConfigured as error:
+        raise HTTPException(503, str(error))
+
+
+@router.delete("/progress", status_code=204)
+def clear_progress(user_id: str = Depends(current_user)):
+    """Forget the player's unfinished game."""
+    try:
+        progress.clear(user_id)
+    except history.NotConfigured as error:
+        raise HTTPException(503, str(error))
+    return Response(status_code=204)
 
 
 @router.post("/games", response_model=SavedGame)
 def save_game(request: SaveGameRequest, user_id: str = Depends(current_user)):
-    """Save a finished game against a bot to the player's match history."""
+    """Save a finished game against a bot to the player's match history (and clear /progress)."""
     try:
         return history.save_bot_game(user_id, request.bot, request.color, request.moves)
     except history.GameError as error:

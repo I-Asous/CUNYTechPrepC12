@@ -164,6 +164,32 @@ header .corner:last-child { border-left: 1px solid var(--line); }
   background: var(--tint);
 }
 
+.sign-in:disabled {
+  cursor: default;
+}
+
+/* The note under the profile icon when sign-in isn't set up. */
+.account-menu {
+  position: relative;
+}
+
+.account-note {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  width: 220px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 300;
+  line-height: 1.35;
+  text-align: left;
+}
+
 .sign-in svg {
   width: 14px;
   height: 14px;
@@ -235,7 +261,8 @@ header .corner:last-child { border-left: 1px solid var(--line); }
 }
 
 .rail-left button,
-.rail-right span {
+.rail-right > span,
+.rail-right button {
   display: flex;
   align-items: center;
   min-height: 130px;
@@ -260,20 +287,47 @@ header .corner:last-child { border-left: 1px solid var(--line); }
   transform: rotate(180deg);
 }
 
-.rail-left button:hover {
+.rail-left button:hover,
+.rail-right button:hover {
   background: var(--tint);
 }
 
-.rail-left button.active {
+.rail-left button.active,
+.rail-right button.active {
   background: var(--ink);
   color: var(--paper);
 }
 
-.rail-right span {
+.rail-right > span {
   justify-content: flex-start;
   writing-mode: vertical-rl;
   padding: 12px 0;
   font-weight: 300;
+}
+
+/* The decorative labels give up height first on short windows, so the
+   leaderboard always fits. */
+.rail-right {
+  overflow: hidden;
+}
+
+.rail-right > span {
+  flex: 0 1 130px;
+  min-height: 56px;
+}
+
+/* The leaderboard, under "learn": the one label on this rail you can click. */
+.rail-right button {
+  flex: none;
+  justify-content: flex-start;
+  writing-mode: vertical-rl;
+  min-height: 130px;
+  font-weight: 500;
+}
+
+/* Wide screens have the right rail; this copy in the left rail is for narrow ones. */
+.rail-left button.narrow-only {
+  display: none;
 }
 
 /* ---------- Game pages: three columns under the header ---------- */
@@ -934,6 +988,178 @@ main {
   font-weight: 600;
 }
 
+/* ---------- Leaderboard page (Leaderboard.jsx) ---------- */
+
+/* One panel across all three columns, on the same graph paper as the board. */
+.leaderboard-page {
+  display: block;
+  overflow-y: auto;
+  padding: 28px 16px;
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: -1px -1px;
+}
+
+.leaderboard {
+  max-width: 720px;
+  margin: 0 auto;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.leaderboard .panel-header {
+  margin-bottom: 4px;
+}
+
+.leaderboard-rule,
+.leaderboard-cta,
+.leaderboard .empty {
+  margin: 0 0 14px;
+  font-size: 0.85rem;
+  font-weight: 300;
+}
+
+.leaderboard .empty {
+  font-style: italic;
+}
+
+.leaderboard-cta {
+  margin: 14px 0 0;
+}
+
+.leaderboard-scroll {
+  overflow-x: auto;
+}
+
+.leaderboard table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.leaderboard th,
+.leaderboard td {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--line-soft);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.leaderboard th {
+  font-size: 0.72rem;
+  font-weight: 400;
+  text-transform: lowercase;
+}
+
+.leaderboard .rank {
+  width: 2.5em;
+  text-align: center;
+}
+
+.leaderboard .num {
+  text-align: right;
+}
+
+.leaderboard tr.you td {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.you-tag {
+  font-weight: 300;
+}
+
+.best-win {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.best-win .avatar {
+  width: 24px;
+  height: 24px;
+}
+
+/* The portrait's fill shapes take the row's background, so the highlighted row stays solid. */
+.leaderboard tr.you .avatar {
+  --card-bg: var(--ink);
+}
+
+/* ---------- Signed-in players' saved games (MatchHistory.jsx) ---------- */
+
+.match-history {
+  flex-shrink: 0;
+}
+
+.match-history h2 {
+  margin-bottom: 10px;
+}
+
+.match-history .empty {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 300;
+  font-style: italic;
+}
+
+.record-line {
+  margin: 0 0 8px;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.saved-games {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: min(220px, 26dvh);
+  overflow-y: auto;
+}
+
+.saved-games li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 0.82rem;
+}
+
+.saved-games .avatar {
+  width: 28px;
+  height: 28px;
+}
+
+.saved-game-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.saved-game-detail {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 300;
+}
+
+.saved-games .result.win {
+  background: var(--ink);
+  color: var(--paper);
+  padding: 0 4px;
+}
+
+.saved-games .result {
+  font-weight: 600;
+}
+
+.saved-games a {
+  color: inherit;
+  font-size: 0.7rem;
+  font-weight: 500;
+}
+
 /* ---------- 3D rules ---------- */
 
 .rules-scroll {
@@ -1266,6 +1492,10 @@ main {
     border-right: 0;
   }
 
+  .rail-left button.narrow-only {
+    display: flex;
+  }
+
   .rail-left button span {
     writing-mode: horizontal-tb;
     transform: none;
@@ -1455,7 +1685,8 @@ main {
 }
 
 [data-theme="gallery"] .rail-left button,
-[data-theme="gallery"] .rail-right span {
+[data-theme="gallery"] .rail-right > span,
+[data-theme="gallery"] .rail-right button {
   font-family: var(--font-display);
   font-size: 0.6rem;
   font-weight: 600;

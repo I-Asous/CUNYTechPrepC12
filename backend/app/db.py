@@ -11,7 +11,7 @@ import os
 import threading
 
 from sqlalchemy import (Column, DateTime, Integer, MetaData, String, Table, Text,
-                        create_engine, func)
+                        create_engine, func, insert, update)
 
 metadata = MetaData()
 
@@ -28,6 +28,43 @@ games = Table(
     Column("pgn", Text, nullable=False),
     Column("played_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
 )
+
+# The game each signed-in player is in the middle of, so they can pick it up
+# again after a reload, on another device, or after visiting the 3D page.
+# One row per player; it's cleared when the game ends and is saved to `games`.
+progress = Table(
+    "progress", metadata,
+    Column("user_id", String(64), primary_key=True),  # Clerk user ID
+    Column("opponent", String(64), nullable=False),   # bot ID, or "" for free play
+    Column("color", String(1), nullable=False),       # the player's color: "w" or "b"
+    Column("moves", Text, nullable=False),            # UCI moves from the start, space-separated
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)
+
+# The name each signed-in player shows on the leaderboard. The browser sends
+# it from their Clerk profile (username, or first name and last initial) on
+# sign-in; emails are never stored.
+players = Table(
+    "players", metadata,
+    Column("user_id", String(64), primary_key=True),  # Clerk user ID
+    Column("name", String(40), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)
+
+NAME_MAX = 40
+
+
+def upsert(conn, table, user_id, values):
+    """Update the player's row in `table`, or add it if they don't have one yet.
+
+    Two calls racing to add the same player's first row would hit the primary
+    key, but the browser sends one at a time, so that's not worth handling.
+    """
+    values = {**values, "updated_at": func.now()}
+    changed = conn.execute(update(table).where(table.c.user_id == user_id).values(**values)).rowcount
+    if not changed:
+        conn.execute(insert(table).values(user_id=user_id, **values))
+
 
 _engine = None
 _lock = threading.Lock()
