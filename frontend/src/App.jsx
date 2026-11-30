@@ -6,23 +6,33 @@ import Board from "./components/Board.jsx";
 import BotPicker from "./components/BotPicker.jsx";
 import CoachChat from "./components/CoachChat.jsx";
 import Confetti from "./components/Confetti.jsx";
+import Leaderboard from "./components/Leaderboard.jsx";
+import MatchHistory from "./components/MatchHistory.jsx";
 import MoveHistory from "./components/MoveHistory.jsx";
 import OnlineGame from "./components/OnlineGame.jsx";
 import PromotionPicker from "./components/PromotionPicker.jsx";
 import ThemeToggle from "./components/ThemeToggle.jsx";
-import { askCoach, bestMoveHint, botMove, createRoom, listBots, pieceHint, reviewMove } from "./api.js";
+import {
+  askCoach, bestMoveHint, botMove, clearProgress, createRoom, getProgress, listBots, pieceHint, reviewMove,
+  saveGame, saveProgress,
+} from "./api.js";
+import { AccountButton, useSignedIn } from "./auth.jsx";
 import { kingInCheckSquare, toMove } from "./chessUtils.js";
 
 // Three.js is big, so the 3D page only loads when someone opens it.
 const Chess3D = lazy(() => import("./chess3d/Chess3D.jsx"));
 
 // Which page we're on lives in the address bar, so links can be shared and
-// the back button works: ?room=ABC123 for an online game, ?mode=3d for 3D chess.
+// the back button works: ?room=ABC123 for an online game, ?mode=3d for 3D
+// chess, ?mode=leaderboard for the leaderboard.
+const PAGES = ["3d", "leaderboard"];
+
 function pageFromUrl() {
   const params = new URLSearchParams(window.location.search);
   const room = params.get("room")?.toUpperCase();
   if (room) return { mode: "room", room };
-  return { mode: params.get("mode") === "3d" ? "3d" : "classic", room: null };
+  const mode = params.get("mode");
+  return { mode: PAGES.includes(mode) ? mode : "classic", room: null };
 }
 
 const MODES = [
@@ -46,6 +56,11 @@ function startMessage(opponent) {
   if (!opponent) return "New game! You're playing both sides. 🎲";
   const { bot, color } = opponent;
   return `${bot.name} (~${bot.rating}) wants to play! You're ${COLOR_NAMES[color]}. Good luck!`;
+}
+
+function resumeMessage(opponent, plies) {
+  const against = opponent ? `your game against ${opponent.bot.name}` : "your game";
+  return `Welcome back! 📌 I've set up ${against} where you left off, on move ${Math.floor(plies / 2) + 1}.`;
 }
 
 function gameStatus(game, opponent) {
@@ -78,13 +93,15 @@ export default function App() {
   }, []);
 
   function goTo(mode, room = null) {
-    const query = room ? `?room=${room}` : mode === "3d" ? "?mode=3d" : window.location.pathname;
+    const query = room ? `?room=${room}` : PAGES.includes(mode) ? `?mode=${mode}` : window.location.pathname;
     window.history.pushState(null, "", query);
     setPage({ mode: room ? "room" : mode, room });
   }
 
   // A frame on one grid: the header's cells sit over the columns below, the
-  // game types run down a rail on the left, and a decorative rail on the right.
+  // game types run down a rail on the left, and the right rail ends with the
+  // leaderboard. (On narrow screens the right rail is hidden, so the left
+  // rail, which becomes a bar across the top, gets a leaderboard button too.)
   return (
     <div className="app">
       <header>
@@ -99,6 +116,7 @@ export default function App() {
         <p className="credit">Built at CUNY Tech Prep, Cohort 12.</p>
         <div className="corner theme-corner">
           <ThemeToggle />
+          <AccountButton />
         </div>
       </header>
 
@@ -110,20 +128,29 @@ export default function App() {
             <span>{label}</span>
           </button>
         ))}
+        <button type="button" className={`narrow-only${page.mode === "leaderboard" ? " active" : ""}`}
+                aria-current={page.mode === "leaderboard" ? "page" : undefined} onClick={() => goTo("leaderboard")}>
+          <span>Leaderboard</span>
+        </button>
       </nav>
 
       {page.mode === "room" && <OnlineGame key={page.room} code={page.room} onLeave={() => goTo("classic")} />}
       {page.mode === "classic" && <BotGame onCreateRoom={(code) => goTo("room", code)} />}
+      {page.mode === "leaderboard" && <Leaderboard />}
       {page.mode === "3d" && (
         <Suspense fallback={<main className="loading-3d">Building the cube…</main>}>
           <Chess3D />
         </Suspense>
       )}
 
-      <div className="rail rail-right" aria-hidden="true">
-        <span>play</span>
-        <span>practice</span>
-        <span>learn</span>
+      <div className="rail rail-right">
+        <span aria-hidden="true">play</span>
+        <span aria-hidden="true">practice</span>
+        <span aria-hidden="true">learn</span>
+        <button type="button" className={page.mode === "leaderboard" ? "active" : undefined}
+                aria-current={page.mode === "leaderboard" ? "page" : undefined} onClick={() => goTo("leaderboard")}>
+          <span>leaderboard</span>
+        </button>
       </div>
     </div>
   );
@@ -147,8 +174,66 @@ function BotGame({ onCreateRoom }) {
   const nextId = useRef(1);
   const offlineNotified = useRef(false);
   const botRequested = useRef(null);  // "gameId|fen" the bot was last asked to move in
+  const savedGameId = useRef(null);   // gameId of the last game sent to the match history
+  const signedIn = useSignedIn();
+  // Signed-in players' unfinished games are kept on the server. Syncing starts
+  // only once their saved game has been loaded, so the empty board on page
+  // load doesn't overwrite it.
+  const syncReady = useRef(false);
+  const [syncTick, setSyncTick] = useState(0);  // bumped when syncing starts, to send the current game
+  const [historyVersion, setHistoryVersion] = useState(0);  // bumped when a game is saved, to refresh the list
 
   const playerToMove = !opponent || game.turn() === opponent.color;
+  const lanMoves = () => game.history({ verbose: true }).map((move) => move.lan);
+
+  // When a game against a bot ends, save it to the signed-in player's match
+  // history (saveGame does nothing for guests), which also clears their saved
+  // progress. Each game is saved once, so undoing past the end and finishing
+  // again doesn't add a second entry; that, or a finished free-play game,
+  // just clears the saved progress.
+  useEffect(() => {
+    if (!game.isGameOver()) return;
+    if (opponent && savedGameId.current !== gameId) {
+      savedGameId.current = gameId;
+      saveGame(opponent.bot.id, opponent.color, lanMoves())
+        .then((saved) => {
+          if (!saved) return;
+          addMessage({ from: "coach", kind: "saved", text: "📒 Saved to your match history." });
+          setHistoryVersion((version) => version + 1);
+        })
+        .catch((error) => console.warn("Couldn't save the game:", error));
+    } else if (syncReady.current) {
+      clearProgress().catch((error) => console.warn("Couldn't clear your saved game:", error));
+    }
+  }, [fen, gameId, opponent]);
+
+  // On sign-in, pick up the game the player left unfinished, unless they've
+  // already started playing here. Waits for the bots so the opponent can be set up.
+  useEffect(() => {
+    if (!signedIn) {
+      syncReady.current = false;
+      return;
+    }
+    if (syncReady.current || bots.length === 0) return;
+    let cancelled = false;
+    getProgress()
+      .then((saved) => {
+        if (cancelled) return;
+        if (saved?.moves.length && game.history().length === 0) resume(saved);
+        syncReady.current = true;
+        setSyncTick((tick) => tick + 1);
+      })
+      .catch((error) => console.warn("Couldn't load your saved game:", error));
+    return () => { cancelled = true; };
+  }, [signedIn, bots]);
+
+  // After every change to an unfinished game, save it so the player can come
+  // back to it. Saves are queued in order and coalesced (see api.js).
+  useEffect(() => {
+    if (!signedIn || !syncReady.current || game.isGameOver()) return;
+    saveProgress(opponent?.bot.id ?? "", opponent?.color ?? "w", lanMoves())
+      .catch((error) => console.warn("Couldn't save your game:", error));
+  }, [fen, gameId, opponent, signedIn, syncTick]);
 
   useEffect(() => {
     listBots().then((list) => { setBots(list); setOnline(true); }).catch(() => {});
@@ -269,7 +354,7 @@ function BotGame({ onCreateRoom }) {
     setPendingPromotion(null);
   }
 
-  function newGame(nextOpponent = opponent) {
+  function newGame(nextOpponent = opponent, message = startMessage(nextOpponent)) {
     game.reset();
     botRequested.current = null;
     setGameId((id) => id + 1);
@@ -280,7 +365,21 @@ function BotGame({ onCreateRoom }) {
     setSelected(null);
     setPendingPromotion(null);
     setReviews({});
-    setMessages([WELCOME, { id: nextId.current++, from: "coach", text: startMessage(nextOpponent) }]);
+    setMessages([WELCOME, { id: nextId.current++, from: "coach", text: message }]);
+  }
+
+  // Set up a saved game ({ bot, color, moves }) from the server.
+  function resume(saved) {
+    const bot = bots.find((b) => b.id === saved.bot);
+    if (saved.bot && !bot) return;  // that bot no longer exists
+    const resumed = bot ? { bot, color: saved.color } : null;
+    newGame(resumed, resumeMessage(resumed, saved.moves.length));
+    try {
+      for (const uci of saved.moves) game.move(toMove(uci));
+    } catch {
+      game.reset();  // the server checks the moves, so this shouldn't happen
+    }
+    setFen(game.fen());
   }
 
   async function startGame(botId, colorChoice) {
@@ -318,6 +417,7 @@ function BotGame({ onCreateRoom }) {
         <div className="side-column setup-column">
           <BotPicker bots={bots} opponent={opponent} onStart={startGame} />
           <MoveHistory history={history} reviewFor={reviewFor} />
+          {signedIn && <MatchHistory bots={bots} version={historyVersion} />}
         </div>
 
         <div className="board-column">

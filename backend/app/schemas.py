@@ -4,9 +4,10 @@ These mirror what frontend/src/api.js sends and expects back.
 Positions are FEN strings and moves are UCI ("e2e4", "e7e8q").
 """
 
+from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 MoveQuality = Literal["best", "good", "inaccuracy", "mistake", "blunder"]
 
@@ -72,3 +73,64 @@ class CreateRoomRequest(BaseModel):
 
 class CreateRoomResponse(BaseModel):
     code: str
+
+
+class Record(BaseModel):
+    win: int
+    loss: int
+    draw: int
+
+
+class MeResponse(BaseModel):
+    user_id: str             # Clerk user ID
+    games_saved: int | None  # None if saving games isn't set up on the server
+    record: Record | None    # results across every saved game; None like games_saved
+
+
+class Progress(BaseModel):
+    """An unfinished game the player can come back to."""
+    bot: str = ""                     # Bot.id, or "" for free play
+    color: Literal["w", "b"] = "w"    # the player's color
+    moves: list[str] = Field(default_factory=list, max_length=1000)  # every move so far, in UCI
+
+
+class SaveGameRequest(BaseModel):
+    bot: str                   # Bot.id
+    color: Literal["w", "b"]   # the player's color
+    moves: list[str] = Field(max_length=1000)  # every move of the game from the start, in UCI
+
+
+class SavedGame(BaseModel):
+    id: int
+    kind: Literal["bot"]
+    opponent: str                            # Bot.id
+    color: Literal["w", "b"]                 # the player's color
+    result: Literal["win", "loss", "draw"]   # from the player's side
+    reason: str                              # "checkmate", "stalemate", ...
+    plies: int                               # half-moves played
+    pgn: str
+    played_at: datetime
+
+
+class ProfileRequest(BaseModel):
+    name: str = Field(max_length=200)  # trimmed to 40 characters on the server
+
+
+class ProfileResponse(BaseModel):
+    name: str  # as stored and shown on the leaderboard
+
+
+class BestWin(BaseModel):
+    id: str    # Bot.id
+    name: str
+
+
+class LeaderboardEntry(BaseModel):
+    rank: int              # players on the same points share a rank
+    name: str
+    points: int            # a win is worth the bot's rating / 100, a draw half that
+    win: int
+    loss: int
+    draw: int
+    best_win: BestWin | None  # the strongest bot they've beaten
+    is_you: bool           # the signed-in caller's own row
