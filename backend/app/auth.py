@@ -23,8 +23,14 @@ LEEWAY_SECONDS = 5  # tolerate small clock differences with Clerk's servers
 
 @lru_cache
 def _jwks_client():
-    url = os.environ.get("CLERK_JWKS_URL")
-    return jwt.PyJWKClient(url) if url else None  # caches the keys after the first fetch
+    # Dashboards make it easy to paste stray spaces or quotes along with the URL.
+    url = os.environ.get("CLERK_JWKS_URL", "").strip().strip("\"'").strip()
+    if not url:
+        return None
+    if not url.startswith(("https://", "http://")):
+        raise HTTPException(503, "Sign-in is misconfigured on this server: CLERK_JWKS_URL must be a full "
+                                 "https:// URL ending in /.well-known/jwks.json.")
+    return jwt.PyJWKClient(url)  # caches the keys after the first fetch
 
 
 @lru_cache

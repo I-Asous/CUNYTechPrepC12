@@ -1,8 +1,9 @@
 """Saving and listing signed-in players' finished games.
 
-The browser only sends the moves. The server replays them to check they're
-legal and works out the result itself, so a player can't save a win they
-didn't earn by editing the request.
+For bot games the browser only sends the moves. The server replays them to
+check they're legal and works out the result itself, so a player can't save a
+win they didn't earn by editing the request. Online games are played on the
+server (see rooms.py), so it saves those itself when they end.
 """
 
 from datetime import date
@@ -12,9 +13,17 @@ import chess.pgn
 from sqlalchemy import delete, func, insert, select
 
 from app import bots, db
-from app.rooms import TERMINATIONS
 
 MAX_PLIES = 1000  # far beyond any real game, just a limit on request size
+
+# How a game ended, as shown to players and saved with the game.
+TERMINATIONS = {
+    chess.Termination.CHECKMATE: "checkmate",
+    chess.Termination.STALEMATE: "stalemate",
+    chess.Termination.INSUFFICIENT_MATERIAL: "insufficient material",
+    chess.Termination.THREEFOLD_REPETITION: "threefold repetition",
+    chess.Termination.FIFTY_MOVES: "the 50-move rule",
+}
 
 
 class GameError(ValueError):
@@ -46,13 +55,14 @@ def replay(moves):
     return board
 
 
-def _pgn(board, bot_name, color, result):
+def pgn(board, white, black, result, event="Chess Coach practice game"):
+    """The game on `board` as PGN text. `result` is "1-0", "0-1", "1/2-1/2" or "*"."""
     game = chess.pgn.Game.from_board(board)
-    game.headers["Event"] = "Chess Coach practice game"
+    game.headers["Event"] = event
     game.headers["Site"] = "Chess Coach"
     game.headers["Date"] = date.today().strftime("%Y.%m.%d")
-    game.headers["White"] = "Player" if color == "w" else bot_name
-    game.headers["Black"] = bot_name if color == "w" else "Player"
+    game.headers["White"] = white
+    game.headers["Black"] = black
     game.headers["Result"] = result
     return str(game)
 
@@ -97,7 +107,8 @@ def save_bot_game(user_id, bot_id, color, moves):
         "result": result,
         "reason": TERMINATIONS.get(outcome.termination, "draw"),
         "plies": len(moves),
-        "pgn": _pgn(board, bot["name"], color, outcome.result()),
+        "pgn": pgn(board, "Player" if color == "w" else bot["name"],
+                   bot["name"] if color == "w" else "Player", outcome.result()),
     }
     with require_engine().begin() as conn:
         row = conn.execute(insert(db.games).values(**values).returning(*db.games.c)).one()
@@ -106,9 +117,27 @@ def save_bot_game(user_id, bot_id, color, moves):
     return _row_to_dict(row)
 
 
+def save_online_game(white_id, black_id, winner, reason, plies, pgn_text):
+    """Save a finished online game between two signed-in players, one row for each.
+
+    `winner` is "w", "b" or None for a draw. Each row's `opponent` is the other
+    player's Clerk user ID.
+    """
+    def result_for(color):
+        return "draw" if winner is None else ("win" if winner == color else "loss")
+
+    rows = [
+        {"user_id": user_id, "kind": "online", "opponent": opponent, "color": color,
+         "result": result_for(color), "reason": reason, "plies": plies, "pgn": pgn_text}
+        for user_id, opponent, color in ((white_id, black_id, "w"), (black_id, white_id, "b"))
+    ]
+    with require_engine().begin() as conn:
+        conn.execute(insert(db.games), rows)
+
+
 def list_games(user_id, limit=20):
-    """The player's most recent games, newest first."""
-    query = (select(db.games).where(db.games.c.user_id == user_id)
+    """The player's most recent games against the bots, newest first."""
+    query = (select(db.games).where(db.games.c.user_id == user_id, db.games.c.kind == "bot")
              .order_by(db.games.c.played_at.desc(), db.games.c.id.desc()).limit(limit))
     with require_engine().connect() as conn:
         return [_row_to_dict(row) for row in conn.execute(query)]
@@ -124,10 +153,11 @@ def count_games(user_id):
 
 
 def record(user_id):
-    """The player's wins, losses and draws across every saved game, or None if saving isn't set up."""
+    """The player's wins, losses and draws against the bots, or None if saving isn't set up."""
     if not db.configured():
         return None
-    query = (select(db.games.c.result, func.count()).where(db.games.c.user_id == user_id)
+    query = (select(db.games.c.result, func.count())
+             .where(db.games.c.user_id == user_id, db.games.c.kind == "bot")
              .group_by(db.games.c.result))
     totals = {"win": 0, "loss": 0, "draw": 0}
     with require_engine().connect() as conn:

@@ -1023,6 +1023,34 @@ main {
   margin-bottom: 4px;
 }
 
+/* "vs bots | vs players": two joined boxes, the chosen one outlined in ink like a bot card. */
+.board-switch {
+  display: flex;
+}
+
+.board-switch button {
+  margin-left: -1px;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 300;
+  text-transform: lowercase;
+}
+
+.board-switch button:not(.chosen):hover {
+  background: var(--tint);
+}
+
+.board-switch button.chosen {
+  position: relative;
+  z-index: 1;
+  border-color: var(--ink);
+  font-weight: 400;
+}
+
 .leaderboard-rule,
 .leaderboard-cta,
 .leaderboard .empty {

@@ -16,6 +16,7 @@ from app.schemas import (
     HintResponse,
     LeaderboardEntry,
     MeResponse,
+    OnlineLeaderboardEntry,
     PieceHintRequest,
     PieceHintResponse,
     ProfileRequest,
@@ -51,6 +52,15 @@ def get_leaderboard(limit: int = Query(20, ge=1, le=100), user_id: str | None = 
     """The top players by points from their games against the bots. Anyone can look."""
     try:
         return leaderboard.top(limit, viewer=user_id)
+    except history.NotConfigured as error:
+        raise HTTPException(503, str(error))
+
+
+@router.get("/leaderboard/online", response_model=list[OnlineLeaderboardEntry])
+def get_online_leaderboard(limit: int = Query(20, ge=1, le=100), user_id: str | None = Depends(optional_user)):
+    """The top players by Elo rating from rated online games against each other. Anyone can look."""
+    try:
+        return leaderboard.top_online(limit, viewer=user_id)
     except history.NotConfigured as error:
         raise HTTPException(503, str(error))
 

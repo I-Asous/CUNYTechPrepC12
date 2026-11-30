@@ -1,7 +1,7 @@
 """Online games between two people, with a chat both of them (and anyone
 watching) can use mid-game.
 
-Everything lives in memory, so games disappear when the server restarts.
+Rooms live in memory, so games in progress disappear when the server restarts.
 Each game is a room with a short code. Players connect over a WebSocket;
 the first two people in a room get the two colors, anyone after that can
 watch and chat. Every change is broadcast to everyone in the room as the
@@ -10,15 +10,29 @@ full room state, which keeps clients simple and makes reconnecting trivial.
 Each person has a secret `id`, made up by their browser and sent on every
 connection so a refresh (or a second connection from the same tab) reclaims
 the same seat, and a public `pid` used to tell whose chat message is whose.
+
+Signed-in players also send their Clerk session token once connected
+({"type": "auth", "token": ...}; never in the URL, which ends up in logs).
+When both seats belong to two different signed-in players the game is rated:
+it's saved for both of them when it ends and counts for the online
+leaderboard. Games against guests, or against yourself in a second tab, aren't.
 """
 
+import asyncio
 import json
+import logging
 import re
 import secrets
 import time
 
 import chess
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
+
+from app import db, history
+from app.history import TERMINATIONS
+from app.auth import user_from_token
+
+log = logging.getLogger(__name__)
 
 CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I/L mix-ups
 CODE_LENGTH = 6
@@ -30,13 +44,6 @@ IDLE_SECONDS = 6 * 60 * 60  # empty rooms older than this are cleaned up
 PLAYER_ID = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 
 COLOR_NAMES = {"w": "White", "b": "Black"}
-TERMINATIONS = {
-    chess.Termination.CHECKMATE: "checkmate",
-    chess.Termination.STALEMATE: "stalemate",
-    chess.Termination.INSUFFICIENT_MATERIAL: "insufficient material",
-    chess.Termination.THREEFOLD_REPETITION: "threefold repetition",
-    chess.Termination.FIFTY_MOVES: "the 50-move rule",
-}
 
 ROOMS = {}
 
@@ -57,6 +64,7 @@ class Room:
         self.chat = []
         self.next_message_id = 1
         self.result = None       # {"winner": "w"/"b"/None, "reason": ...}
+        self.to_save = None      # a finished rated game waiting to be saved (see finish)
         self.touched = time.monotonic()
 
     # ----- People -----
@@ -72,7 +80,7 @@ class Room:
         else:
             free = [c for c in (self.creator_color, "b" if self.creator_color == "w" else "w") if c not in self.seats]
             player = {"id": player_id, "pid": secrets.token_hex(4), "name": name,
-                      "color": free[0] if free else None}
+                      "color": free[0] if free else None, "user_id": None}
             if player["color"]:
                 self.seats[player["color"]] = player
                 self.system(f"{name} joined as {COLOR_NAMES[player['color']]}.")
@@ -89,6 +97,22 @@ class Room:
 
     def online(self, player):
         return any(p is player for p in self.connections.values())
+
+    def sign_in(self, player, user_id):
+        """Link the person to their account. Returns an error string or None."""
+        if player["user_id"] == user_id:
+            return None
+        # Swapping accounts mid-game would let a player pass a loss to another account.
+        if player["user_id"] and player["color"] and self.board.move_stack and not self.result:
+            return "You can't switch accounts in the middle of a game."
+        player["user_id"] = user_id
+        return None
+
+    def rated(self):
+        """True if the game counts for the online leaderboard."""
+        white, black = self.seats.get("w"), self.seats.get("b")
+        return bool(white and black and white["user_id"] and black["user_id"]
+                    and white["user_id"] != black["user_id"] and db.configured())
 
     # ----- Chat -----
 
@@ -109,6 +133,19 @@ class Room:
         return None
 
     # ----- Game -----
+
+    def finish(self, winner, reason):
+        """End the game; a rated one is queued in `to_save` for handle_socket to store."""
+        self.result = {"winner": winner, "reason": reason}
+        if not self.rated():
+            return
+        white, black = self.seats["w"], self.seats["b"]
+        score = {"w": "1-0", "b": "0-1", None: "1/2-1/2"}[winner]
+        self.to_save = {
+            "white_id": white["user_id"], "black_id": black["user_id"], "winner": winner, "reason": reason,
+            "plies": len(self.board.move_stack),
+            "pgn_text": history.pgn(self.board, white["name"], black["name"], score, event="Chess Coach online game"),
+        }
 
     def move(self, player, uci):
         if not player["color"]:
@@ -131,7 +168,7 @@ class Room:
         outcome = self.board.outcome(claim_draw=True)
         if outcome:
             winner = None if outcome.winner is None else ("w" if outcome.winner == chess.WHITE else "b")
-            self.result = {"winner": winner, "reason": TERMINATIONS.get(outcome.termination, "draw")}
+            self.finish(winner, TERMINATIONS.get(outcome.termination, "draw"))
             if winner:
                 self.system(f"{self.seats[winner]['name']} wins by {self.result['reason']}!")
             else:
@@ -142,7 +179,7 @@ class Room:
         if self.result or not player["color"] or len(self.seats) < 2:
             return "You can't resign right now."
         winner = "b" if player["color"] == "w" else "w"
-        self.result = {"winner": winner, "reason": "resignation"}
+        self.finish(winner, "resignation")
         self.system(f"{player['name']} resigned. {self.seats[winner]['name']} wins!")
         return None
 
@@ -184,6 +221,7 @@ class Room:
             "watchers": len({p["id"] for p in self.connections.values() if not p["color"]}),
             "chat": self.chat,
             "result": self.result,
+            "rated": self.rated(),
             "you": {"id": player["id"], "pid": player["pid"], "name": player["name"], "color": player["color"]},
         }
 
@@ -213,6 +251,28 @@ def create_room(color):
     return code
 
 
+async def authenticate(room, player, token):
+    """Check a session token sent over the socket. Returns an error string or None."""
+    try:
+        # Blocking (it may fetch Clerk's keys), so off the event loop.
+        user_id = await asyncio.to_thread(user_from_token, str(token or ""))
+    except HTTPException:
+        return "Couldn't check your sign-in, so this game won't count for the leaderboard."
+    return room.sign_in(player, user_id)
+
+
+async def save_finished(room):
+    """Store the room's just-finished rated game, if there is one."""
+    game, room.to_save = room.to_save, None
+    if not game:
+        return
+    try:
+        await asyncio.to_thread(history.save_online_game, **game)
+    except Exception:
+        log.exception("Couldn't save online game in room %s", room.code)
+        room.system("This game couldn't be saved to the leaderboard.")
+
+
 async def handle_socket(websocket: WebSocket, code, name, player_id):
     """Run one person's connection to a room until they disconnect."""
     await websocket.accept()
@@ -231,7 +291,13 @@ async def handle_socket(websocket: WebSocket, code, name, player_id):
                 message = json.loads(await websocket.receive_text())
             except ValueError:
                 message = {}
-            error = room.handle(player, message) if isinstance(message, dict) else "Unknown message."
+            if not isinstance(message, dict):
+                error = "Unknown message."
+            elif message.get("type") == "auth":
+                error = await authenticate(room, player, message.get("token"))
+            else:
+                error = room.handle(player, message)
+            await save_finished(room)
             if error:
                 await websocket.send_json({"type": "error", "text": error})
             else:
