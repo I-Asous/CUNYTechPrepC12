@@ -120,6 +120,16 @@ header .corner:last-child { border-left: 1px solid var(--line); }
   -webkit-text-stroke: 1px var(--ink);
 }
 
+/* The title is the home link; it fills in on hover. */
+.logo a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.logo a:hover {
+  color: var(--ink);
+}
+
 .statement {
   margin: 0;
   padding: 14px 16px;
@@ -1654,6 +1664,11 @@ main {
   text-transform: uppercase;
   color: var(--ink);
   -webkit-text-stroke: 0;
+}
+
+/* Already filled in, so it fades on hover instead. */
+[data-theme="gallery"] .logo a:hover {
+  opacity: 0.7;
 }
 
 /* Two caption strips across the full width: black, then white. */
