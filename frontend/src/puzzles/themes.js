@@ -1,0 +1,28 @@
+// What each puzzle theme is called, and the first hint for it. The keys are
+// Lichess's theme tags; backend/app/data/puzzle_path.py lists the ones we use.
+export const THEMES = {
+  attraction: { name: "attraction", hint: "Lure an enemy piece onto a worse square, even if it costs you something." },
+  backRankMate: { name: "a back-rank mate", hint: "The enemy king is boxed in on its home row." },
+  capturingDefender: { name: "capturing the defender", hint: "One piece is holding their position together. Take it." },
+  clearance: { name: "a clearance", hint: "One of your own pieces is in the way. Move it with a threat." },
+  deflection: { name: "a deflection", hint: "An enemy piece is guarding something important. Drag it away." },
+  discoveredAttack: { name: "a discovered attack", hint: "Move one piece to open a line for the one behind it." },
+  doubleCheck: { name: "a double check", hint: "Can you give check with two pieces at once?" },
+  fork: { name: "a fork", hint: "Look for one piece that can attack two things at once." },
+  hangingPiece: { name: "a hanging piece", hint: "Something of theirs isn't properly defended." },
+  interference: { name: "interference", hint: "Put a piece between two enemy pieces so they stop protecting each other." },
+  intermezzo: { name: "an in-between move", hint: "Don't play the obvious move yet. Make a bigger threat first." },
+  mateIn1: { name: "mate in one", hint: "You can checkmate in one move." },
+  mateIn2: { name: "mate in two", hint: "You can force checkmate in two moves. Start with the checks." },
+  mateIn3: { name: "mate in three", hint: "You can force checkmate in three moves. Start with the most forcing one." },
+  pin: { name: "a pin", hint: "A piece can't move if something more valuable is behind it." },
+  promotion: { name: "a promotion", hint: "One of your pawns wants to become a queen." },
+  quietMove: { name: "a quiet move", hint: "No check and no capture here: look for a calm move with a big threat." },
+  sacrifice: { name: "a sacrifice", hint: "Give something up now to win more in a few moves." },
+  skewer: { name: "a skewer", hint: "Attack a valuable piece so it has to step aside and lose what's behind it." },
+  smotheredMate: { name: "a smothered mate", hint: "Their king is stuck behind its own pieces. Knights love that." },
+  trappedPiece: { name: "a trapped piece", hint: "One of their pieces is running out of safe squares." },
+  underPromotion: { name: "an underpromotion", hint: "A queen isn't always the best thing for a pawn to become." },
+  xRayAttack: { name: "an X-ray attack", hint: "Your piece can work straight through an enemy piece." },
+  zugzwang: { name: "zugzwang", hint: "Leave them with nothing but bad moves." },
+};

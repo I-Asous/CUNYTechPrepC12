@@ -1198,6 +1198,112 @@ main {
   font-weight: 500;
 }
 
+/* ---------- Puzzles (puzzles/Puzzles.jsx) ---------- */
+
+.tier-piece {
+  font-family: var(--font-pieces);
+  font-size: 1.6rem;
+  line-height: 1.15;
+}
+
+/* Ten boxes, one per level in the tier: filled when cleared, hatched for the
+   one being played. */
+.level-steps {
+  display: flex;
+  gap: 3px;
+}
+
+.level-steps span {
+  flex: 1;
+  height: 12px;
+  border: 1px solid var(--line);
+}
+
+.level-steps .done {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+
+.level-steps .now {
+  border-color: var(--ink);
+  background: repeating-linear-gradient(-45deg, var(--ink) 0 1px, transparent 1px 4px);
+}
+
+.puzzle-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 16px;
+  margin: 8px 0 0;
+  font-size: 0.85rem;
+}
+
+.puzzle-stats div {
+  display: flex;
+  justify-content: space-between;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.puzzle-stats dt {
+  font-weight: 300;
+}
+
+.puzzle-stats dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.puzzle-rating,
+.puzzle-source {
+  font-size: 0.72rem;
+}
+
+.puzzle-source {
+  margin: 12px 0 0;
+}
+
+.puzzle-source a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
+/* A tick or a cross on the square the player just moved to. */
+.board-column.right .square.landed::before,
+.board-column.wrong .square.landed::before {
+  content: "✓";
+  position: absolute;
+  top: 4%;
+  right: 4%;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 32cqw;
+  height: 32cqw;
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 22cqw;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.board-column.wrong .square.landed::before {
+  content: "✗";
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.buttons button.primary {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.buttons button.primary:hover:not(:disabled) {
+  background: var(--paper);
+  color: var(--ink);
+}
+
 /* ---------- 3D rules ---------- */
 
 .rules-scroll {

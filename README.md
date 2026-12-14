@@ -173,6 +173,19 @@ Raumschach's pawn rules have several historical versions. We use the commonly pl
 
 Stockfish only plays normal chess, so the 3D variants have their own rules engine and bot in `frontend/src/chess3d/`. The bot searches a few moves ahead in a Web Worker so the page stays smooth. There are three levels: Flick the Fairy (easy), Zephyr the Genie (medium) and Nefer the Sphinx (hard). Coach Rook doesn't cover 3D games.
 
+## Puzzles
+
+The **Puzzles** tab (`?mode=puzzles`) is a path of 60 levels in six tiers, from Pawn (rated 400+) to King (2400+). Each level's puzzles are rated 40 points higher than the last level's.
+
+- Solving a puzzle with no wrong moves or hints moves you up a level. If you needed help, you get another puzzle at the same level.
+- **Hint** first describes the idea, then picks up the piece to move. **Show solution** plays the answer out.
+- Any checkmate counts as right, even if it isn't the one in the solution.
+- Strong players can skip ahead by picking a higher tier.
+
+Progress and streaks are saved in the browser (not to your account), so guests keep theirs too, but they don't follow you to another device.
+
+The 1,500 puzzles come from the Lichess puzzle database and ship with the site in `frontend/src/puzzles/puzzles.json`, so the tab works without the backend or the datasets. To pick a fresh set after rebuilding the datasets, run `python -m app.data.puzzle_path` in `backend/`.
+
 ## Playing a Friend Online
 
 Pick the **Friend** card, choose your color and press Let's play. You get a link (and a short code) to send to a friend. When they open it and enter a name, the game starts. Moves and chat sync live over a WebSocket, and anyone else who opens the link can watch and chat.
@@ -225,6 +238,7 @@ backend/
     ├── explain.py                      # plain-language reasons a move is good or bad
     ├── engine.py                       # Stockfish wrapper
     └── data/                           # one module per dataset, plus build.py to load them
+                                        # and puzzle_path.py to export the Puzzles tab's set
 frontend/      # React website
 └── src/
     ├── App.jsx                     # bot games, and switching to an online game
@@ -238,6 +252,11 @@ frontend/      # React website
     │   ├── bot.js, bot.worker.js   # the 3D bot, run off the main thread
     │   ├── Board3D.jsx             # Three.js view
     │   └── Chess3D.jsx             # the 3D chess page
+    ├── puzzles/
+    │   ├── puzzles.json            # the puzzles, grouped by level
+    │   ├── path.js                 # levels, tiers and saved progress
+    │   ├── themes.js               # names and hints for each tactic
+    │   └── Puzzles.jsx             # the puzzles page
     └── components/
         ├── Board.jsx               # clickable board
         ├── PromotionPicker.jsx     # choose a piece when a pawn promotes

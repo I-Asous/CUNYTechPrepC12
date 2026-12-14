@@ -21,11 +21,13 @@ import { kingInCheckSquare, toMove } from "./chessUtils.js";
 
 // Three.js is big, so the 3D page only loads when someone opens it.
 const Chess3D = lazy(() => import("./chess3d/Chess3D.jsx"));
+// Same for the puzzles, which bring their own set of positions.
+const Puzzles = lazy(() => import("./puzzles/Puzzles.jsx"));
 
 // Which page we're on lives in the address bar, so links can be shared and
 // the back button works: ?room=ABC123 for an online game, ?mode=3d for 3D
-// chess, ?mode=leaderboard for the leaderboard.
-const PAGES = ["3d", "leaderboard"];
+// chess, ?mode=puzzles for puzzles, ?mode=leaderboard for the leaderboard.
+const PAGES = ["3d", "puzzles", "leaderboard"];
 
 function pageFromUrl() {
   const params = new URLSearchParams(window.location.search);
@@ -38,6 +40,7 @@ function pageFromUrl() {
 const MODES = [
   { mode: "classic", label: "Classic" },
   { mode: "3d", label: "3D chess" },
+  { mode: "puzzles", label: "Puzzles" },
 ];
 
 const WELCOME = {
@@ -150,6 +153,11 @@ export default function App() {
       {page.mode === "3d" && (
         <Suspense fallback={<main className="loading-3d">Building the cube…</main>}>
           <Chess3D />
+        </Suspense>
+      )}
+      {page.mode === "puzzles" && (
+        <Suspense fallback={<main className="loading-3d">Setting up the puzzles…</main>}>
+          <Puzzles />
         </Suspense>
       )}
 
