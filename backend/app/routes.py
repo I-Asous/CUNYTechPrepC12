@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, WebSocket
 
-from app import bots, chatbot, coach, history, leaderboard, progress, rooms
+from app import bots, chatbot, coach, history, leaderboard, progress, puzzles, rooms
 from app.auth import current_user, optional_user
 from app.schemas import (
     Bot,
@@ -22,10 +22,13 @@ from app.schemas import (
     ProfileRequest,
     ProfileResponse,
     Progress,
+    PuzzleLeaderboardEntry,
     ReviewRequest,
     ReviewResponse,
     SavedGame,
     SaveGameRequest,
+    SolvedPuzzlesRequest,
+    SolvedPuzzlesResponse,
 )
 
 router = APIRouter()
@@ -61,6 +64,24 @@ def get_online_leaderboard(limit: int = Query(20, ge=1, le=100), user_id: str | 
     """The top players by Elo rating from rated online games against each other. Anyone can look."""
     try:
         return leaderboard.top_online(limit, viewer=user_id)
+    except history.NotConfigured as error:
+        raise HTTPException(503, str(error))
+
+
+@router.get("/leaderboard/puzzles", response_model=list[PuzzleLeaderboardEntry])
+def get_puzzle_leaderboard(limit: int = Query(20, ge=1, le=100), user_id: str | None = Depends(optional_user)):
+    """The top players by points from solving puzzles. Anyone can look."""
+    try:
+        return leaderboard.top_puzzles(limit, viewer=user_id)
+    except history.NotConfigured as error:
+        raise HTTPException(503, str(error))
+
+
+@router.post("/puzzles/solved", response_model=SolvedPuzzlesResponse)
+def save_solved_puzzles(request: SolvedPuzzlesRequest, user_id: str = Depends(current_user)):
+    """Record puzzles the player solved, for the leaderboard. Sending one again changes nothing."""
+    try:
+        return {"added": puzzles.save_solved(user_id, request.puzzles)}
     except history.NotConfigured as error:
         raise HTTPException(503, str(error))
 

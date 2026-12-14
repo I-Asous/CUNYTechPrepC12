@@ -8,7 +8,10 @@ Against other players, everyone has an Elo rating that starts at 1200 and moves
 after every rated online game: beating someone rated above you gains more than
 beating someone below, and losing costs points.
 
-Players without a saved game of that kind aren't listed.
+On puzzles, each one solved with no wrong moves or hints is worth its rating
+divided by 100 (4 for the easiest, 27 for the hardest), once per player.
+
+Players without a saved game or solve of that kind aren't listed.
 """
 
 from collections import defaultdict
@@ -136,5 +139,33 @@ def top_online(limit=20, viewer=None):
             "rating": rating,
             **stats[user_id],
             "is_you": user_id == viewer,
+        })
+    return entries
+
+
+def top_puzzles(limit=20, viewer=None):
+    """The best puzzle solvers by points, best first. `viewer` gets is_you on their row."""
+    solves = db.puzzle_solves
+    points = func.sum(solves.c.rating // 100).label("points")
+    hardest = func.max(solves.c.rating).label("hardest")
+    # Most points first; a harder best puzzle, then fewer puzzles, break ties.
+    query = (select(solves.c.user_id, points, func.count().label("solved"), hardest)
+             .group_by(solves.c.user_id)
+             .order_by(points.desc(), hardest.desc(), func.count(), solves.c.user_id)
+             .limit(limit))
+    with require_engine().connect() as conn:
+        rows = conn.execute(query).all()
+        names = _names(conn, [row.user_id for row in rows])
+
+    entries = []
+    for position, row in enumerate(rows, start=1):
+        tied = entries and entries[-1]["points"] == row.points  # same points, same rank
+        entries.append({
+            "rank": entries[-1]["rank"] if tied else position,
+            "name": names.get(row.user_id, DEFAULT_NAME),
+            "points": row.points,
+            "solved": row.solved,
+            "hardest": row.hardest,
+            "is_you": row.user_id == viewer,
         })
     return entries

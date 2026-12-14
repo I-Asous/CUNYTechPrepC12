@@ -144,3 +144,20 @@ class OnlineLeaderboardEntry(BaseModel):
     loss: int
     draw: int
     is_you: bool           # the signed-in caller's own row
+
+
+class PuzzleLeaderboardEntry(BaseModel):
+    rank: int              # players on the same points share a rank
+    name: str
+    points: int            # each solved puzzle is worth its rating / 100
+    solved: int            # puzzles solved with no wrong moves or hints
+    hardest: int           # rating of the hardest one
+    is_you: bool           # the signed-in caller's own row
+
+
+class SolvedPuzzlesRequest(BaseModel):
+    puzzles: list[str] = Field(max_length=5000)  # IDs of puzzles solved with no wrong moves or hints
+
+
+class SolvedPuzzlesResponse(BaseModel):
+    added: int  # how many weren't already recorded

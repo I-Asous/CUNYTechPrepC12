@@ -1,4 +1,4 @@
-"""The database that keeps signed-in players' games.
+"""The database that keeps signed-in players' games and solved puzzles.
 
 Set DATABASE_URL to a Postgres connection string (e.g. from Neon). For local
 testing, a SQLite file works too: DATABASE_URL=sqlite:///data/app.sqlite
@@ -49,6 +49,16 @@ players = Table(
     Column("user_id", String(64), primary_key=True),  # Clerk user ID
     Column("name", String(40), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)
+
+# The puzzles each signed-in player solved with no wrong moves or hints, once
+# each. The rating is stored too, so points survive a change of puzzles.
+puzzle_solves = Table(
+    "puzzle_solves", metadata,
+    Column("user_id", String(64), primary_key=True),    # Clerk user ID
+    Column("puzzle_id", String(16), primary_key=True),  # Lichess puzzle ID
+    Column("rating", Integer, nullable=False),
+    Column("solved_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
 )
 
 NAME_MAX = 40

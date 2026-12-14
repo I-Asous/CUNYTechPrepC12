@@ -119,7 +119,7 @@ When a signed-in player's game against a bot ends, the frontend sends its moves 
 
 While a signed-in player is in the middle of a game (against a bot or in free play), the frontend sends it to `PUT /api/progress` after every move. The server replays the moves and keeps one unfinished game per player. On the next visit, `GET /api/progress` hands it back and the board is set up where they left off. Saving a finished game clears it, and `DELETE /api/progress` clears it for free-play games. Tables are created on first use, so an existing database picks up new tables without a migration.
 
-The **leaderboard** (the last label on the right rail, or `?mode=leaderboard`) ranks signed-in players by points from their bot games: a win is worth the bot's rating ÷ 100 (Grub 4, Ignis 32), a draw half that, and losses cost nothing. Anyone can view it at `GET /api/leaderboard`. Players appear under their Clerk username, or first name and last initial, which the frontend sends to `PUT /api/profile` on sign-in. Email addresses are never stored or shown.
+The **leaderboard** (the last label on the right rail, or `?mode=leaderboard`) ranks signed-in players by points from their bot games: a win is worth the bot's rating ÷ 100 (Grub 4, Ignis 32), a draw half that, and losses cost nothing. Anyone can view it at `GET /api/leaderboard`. Its **puzzles** board (`GET /api/leaderboard/puzzles`) scores [puzzles](#puzzles) instead: each one solved with no wrong moves or hints is worth its rating ÷ 100, once per player. Players appear under their Clerk username, or first name and last initial, which the frontend sends to `PUT /api/profile` on sign-in. Email addresses are never stored or shown.
 
 ## Deployment
 
@@ -182,7 +182,9 @@ The **Puzzles** tab (`?mode=puzzles`) is a path of 60 levels in six tiers, from 
 - Any checkmate counts as right, even if it isn't the one in the solution.
 - Strong players can skip ahead by picking a higher tier.
 
-Progress and streaks are saved in the browser (not to your account), so guests keep theirs too, but they don't follow you to another device.
+Levels and streaks are saved in the browser (not to your account), so guests keep theirs too, but they don't follow you to another device.
+
+Puzzles solved without help also go to the puzzles leaderboard, through `POST /api/puzzles/solved`. Until the server has them they wait in the browser, so a guest's solves count once they sign in. The server scores each puzzle by its own copy of the ratings, but the solutions ship with the site, so it can't check that a puzzle was really solved.
 
 The 1,500 puzzles come from the Lichess puzzle database and ship with the site in `frontend/src/puzzles/puzzles.json`, so the tab works without the backend or the datasets. To pick a fresh set after rebuilding the datasets, run `python -m app.data.puzzle_path` in `backend/`.
 
@@ -230,7 +232,8 @@ backend/
     ├── auth.py                         # checks Clerk sign-in tokens
     ├── db.py, history.py               # saved games: the database and saving/listing them
     ├── progress.py                     # each player's unfinished game, to resume later
-    ├── leaderboard.py                  # ranking players by points against the bots
+    ├── leaderboard.py                  # ranking players: against bots, online and on puzzles
+    ├── puzzles.py                      # saves solved puzzles for the leaderboard
     ├── coach.py                        # grades moves, piece hints, best-move hints
     ├── chatbot.py                      # answers chat questions by topic
     ├── bots.py                         # practice opponents
@@ -256,6 +259,7 @@ frontend/      # React website
     │   ├── puzzles.json            # the puzzles, grouped by level
     │   ├── path.js                 # levels, tiers and saved progress
     │   ├── themes.js               # names and hints for each tactic
+    │   ├── solves.js               # sends solved puzzles to the leaderboard
     │   └── Puzzles.jsx             # the puzzles page
     └── components/
         ├── Board.jsx               # clickable board

@@ -1,12 +1,19 @@
 import { useEffect, useState } from "react";
 import Avatar from "./Avatar.jsx";
-import { getLeaderboard, getOnlineLeaderboard } from "../api.js";
+import { getLeaderboard, getOnlineLeaderboard, getPuzzleLeaderboard } from "../api.js";
 import { useSignedIn } from "../auth.jsx";
+import { syncSolves } from "../puzzles/solves.js";
 
 const MEDALS = { 1: "🥇", 2: "🥈", 3: "🥉" };
 
-// The two boards: points from games against the bots, and Elo ratings from
-// rated online games between signed-in players.
+const RECORD_COLUMN = {
+  title: "W–L–D", hint: "Wins, losses and draws", num: true,
+  cell: (entry) => `${entry.win}–${entry.loss}–${entry.draw}`,
+};
+
+// The three boards: points from games against the bots, Elo ratings from rated
+// online games between signed-in players, and points from solving puzzles.
+// Each lists its own columns, after the rank and the player's name.
 const BOARDS = {
   bots: {
     label: "vs bots",
@@ -15,6 +22,16 @@ const BOARDS = {
       + "A draw scores half. Losses cost nothing, so aim high.",
     empty: "Nobody's on the board yet. Sign in and beat a bot to claim first place!",
     join: "Beat a bot to climb onto the board.",
+    columns: [
+      { title: "Points", num: true, cell: (entry) => <strong>{entry.points}</strong> },
+      RECORD_COLUMN,
+      {
+        title: "Best win",
+        cell: (entry) => (entry.best_win ? (
+          <span className="best-win"><Avatar id={entry.best_win.id} />{entry.best_win.name.split(" ")[0]}</span>
+        ) : "—"),
+      },
+    ],
   },
   players: {
     label: "vs players",
@@ -24,6 +41,24 @@ const BOARDS = {
       + "players are signed in.",
     empty: "No rated games yet. Sign in, invite a friend who's signed in too, and play!",
     join: "Play a rated online game to get on the board.",
+    columns: [
+      { title: "Rating", num: true, cell: (entry) => <strong>{entry.rating}</strong> },
+      RECORD_COLUMN,
+    ],
+  },
+  puzzles: {
+    label: "puzzles",
+    // Send the player's latest solves first, so they're counted.
+    load: () => syncSolves().then(() => getPuzzleLeaderboard()),
+    rule: "Every puzzle you solve with no wrong moves or hints scores its rating ÷ 100: the easiest "
+      + "are worth 4, the hardest 27. Each puzzle counts once.",
+    empty: "Nobody's solved a puzzle yet. Sign in and solve one to claim first place!",
+    join: "Solve a puzzle without help to get on the board.",
+    columns: [
+      { title: "Points", num: true, cell: (entry) => <strong>{entry.points}</strong> },
+      { title: "Solved", num: true, cell: (entry) => entry.solved },
+      { title: "Hardest", hint: "Rating of the hardest puzzle solved", num: true, cell: (entry) => entry.hardest },
+    ],
   },
 };
 
@@ -59,9 +94,9 @@ export default function Leaderboard() {
             <tr>
               <th scope="col" className="rank">#</th>
               <th scope="col">Player</th>
-              <th scope="col" className="num">{boardId === "bots" ? "Points" : "Rating"}</th>
-              <th scope="col" className="num" title="Wins, losses and draws">W–L–D</th>
-              {boardId === "bots" && <th scope="col">Best win</th>}
+              {board.columns.map(({ title, hint, num }) => (
+                <th key={title} scope="col" className={num ? "num" : undefined} title={hint}>{title}</th>
+              ))}
             </tr>
           </thead>
           <tbody>
@@ -69,15 +104,9 @@ export default function Leaderboard() {
               <tr key={index} className={entry.is_you ? "you" : undefined}>
                 <td className="rank">{MEDALS[entry.rank] ?? entry.rank}</td>
                 <td>{entry.name}{entry.is_you && <span className="you-tag"> (you)</span>}</td>
-                <td className="num"><strong>{boardId === "bots" ? entry.points : entry.rating}</strong></td>
-                <td className="num">{entry.win}–{entry.loss}–{entry.draw}</td>
-                {boardId === "bots" && (
-                  <td>
-                    {entry.best_win ? (
-                      <span className="best-win"><Avatar id={entry.best_win.id} />{entry.best_win.name.split(" ")[0]}</span>
-                    ) : "—"}
-                  </td>
-                )}
+                {board.columns.map(({ title, num, cell }) => (
+                  <td key={title} className={num ? "num" : undefined}>{cell(entry)}</td>
+                ))}
               </tr>
             ))}
           </tbody>

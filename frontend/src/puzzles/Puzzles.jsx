@@ -4,10 +4,12 @@ import { Chess } from "chess.js";
 import Board, { GLYPHS } from "../components/Board.jsx";
 import Confetti from "../components/Confetti.jsx";
 import PromotionPicker from "../components/PromotionPicker.jsx";
+import { useSignedIn } from "../auth.jsx";
 import { kingInCheckSquare, toMove } from "../chessUtils.js";
 import {
   LEVELS, LEVELS_PER_TIER, TIERS, finishPuzzle, goToTier, levelRating, loadProgress, nextPuzzle, saveProgress, tierOf,
 } from "./path.js";
+import { addSolve } from "./solves.js";
 import { THEMES } from "./themes.js";
 
 const COLOR_NAMES = { w: "White", b: "Black" };
@@ -89,6 +91,7 @@ export default function Puzzles() {
   const [pendingPromotion, setPendingPromotion] = useState(null);  // { from, to }
   const [celebrate, setCelebrate] = useState(false);               // finished a tier
   const messagesRef = useRef(null);
+  const signedIn = useSignedIn();
 
   const { puzzle, phase } = play;
   const solution = puzzle.moves.split(" ");
@@ -123,6 +126,7 @@ export default function Puzzles() {
     setPlay({ ...last, phase: "done", result, messages: say(last, finishMessage(result, name, progress, after)) });
     setCelebrate(tierOf(after.level) !== tierOf(progress.level) || after.complete !== progress.complete);
     updateProgress(after);
+    if (result === "clean") addSolve(puzzle.id);
   }
 
   // The moves that happen by themselves: the opponent's replies, taking back a
@@ -253,6 +257,11 @@ export default function Puzzles() {
               <div><dt>Solved</dt><dd>{progress.solved}</dd></div>
               <div><dt>Top level</dt><dd>{progress.furthest}</dd></div>
             </dl>
+            <p className="setup-description">
+              {signedIn
+                ? "Every puzzle you solve without help scores points on the leaderboard."
+                : "Sign in (top right) to put the puzzles you solve without help on the leaderboard."}
+            </p>
           </section>
         </div>
 

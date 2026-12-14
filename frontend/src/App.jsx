@@ -18,6 +18,7 @@ import {
 } from "./api.js";
 import { AccountButton, useSignedIn } from "./auth.jsx";
 import { kingInCheckSquare, toMove } from "./chessUtils.js";
+import { syncSolves } from "./puzzles/solves.js";
 
 // Three.js is big, so the 3D page only loads when someone opens it.
 const Chess3D = lazy(() => import("./chess3d/Chess3D.jsx"));
@@ -88,6 +89,12 @@ function playerWon(game, opponent) {
 
 export default function App() {
   const [page, setPage] = useState(pageFromUrl);
+  const signedIn = useSignedIn();
+
+  // On sign-in, send any solved puzzles that haven't reached the leaderboard yet.
+  useEffect(() => {
+    if (signedIn) syncSolves();
+  }, [signedIn]);
 
   useEffect(() => {
     const sync = () => setPage(pageFromUrl());

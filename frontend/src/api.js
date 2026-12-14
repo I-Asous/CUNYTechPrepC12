@@ -186,3 +186,15 @@ export function getLeaderboard(limit = 20) {
 export function getOnlineLeaderboard(limit = 20) {
   return request(`/leaderboard/online?limit=${limit}`);
 }
+
+// The top puzzle solvers by points, best first:
+// [{ rank, name, points, solved, hardest, is_you }]
+export function getPuzzleLeaderboard(limit = 20) {
+  return request(`/leaderboard/puzzles?limit=${limit}`);
+}
+
+// Record puzzles (Lichess IDs) the signed-in player solved with no wrong moves
+// or hints. Sending one again changes nothing. (See puzzles/solves.js.)
+export function saveSolvedPuzzles(puzzles) {
+  return post("/puzzles/solved", { puzzles });
+}

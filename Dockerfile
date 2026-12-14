@@ -27,6 +27,8 @@ WORKDIR /app/backend
 COPY backend/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/app ./app
+# The API looks up puzzle ratings here to score solved puzzles.
+COPY frontend/src/puzzles/puzzles.json /app/frontend/src/puzzles/puzzles.json
 COPY --from=frontend /frontend/dist /app/frontend/dist
 
 # Hosts like Render pass the port to listen on in $PORT.
